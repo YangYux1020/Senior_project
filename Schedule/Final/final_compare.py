@@ -48,10 +48,19 @@ def run_final_comparison(
     print("=" * 75)
 
     for seed in final_seeds:
-        npz_path = os.path.join(output_dir, f"E{best_E}_lr{best_lr}", f"seed{seed}", "global_model.npz")
+        if asymmetric_clinics:
+            npz_path = os.path.join("results", "scarcity", "asymmetric", f"seed{seed}", "global_model.npz")
+            hint_cmd = "python update_project.py --keep-existing --skip-repro --skip-sweep --include-advanced"
+        elif sample_ratio < 1.0:
+            npz_path = os.path.join("results", "scarcity", f"ratio_{sample_ratio:.2f}", f"seed{seed}", "global_model.npz")
+            hint_cmd = "python update_project.py --keep-existing --skip-repro --skip-sweep --include-advanced"
+        else:
+            npz_path = os.path.join(output_dir, f"E{best_E}_lr{best_lr}", f"seed{seed}", "global_model.npz")
+            hint_cmd = "python sweep.py --stage final"
+
         if not os.path.exists(npz_path):
-            print(f"[錯誤] 找不到全域模型權重檔案: {npz_path}")
-            print("請先確認是否已執行過: python sweep.py --stage final")
+            print(f"[錯誤] 找不到對應情境之全域模型權重檔案: {npz_path}")
+            print(f"請先確認是否已執行過: {hint_cmd}")
             sys.exit(1)
 
         for idx, cid in enumerate(client_cids):
@@ -129,7 +138,13 @@ def run_final_comparison(
         print(f"已完成 [種子 {seed}] 下所有客戶端 (Group1 ~ Group5) 的三方模型評估。")
 
     df_results = pd.DataFrame(records)
-    csv_path = os.path.join(output_dir, "final_test_results.csv")
+    if asymmetric_clinics:
+        csv_filename = "final_test_results_asymmetric.csv"
+    elif sample_ratio < 1.0:
+        csv_filename = f"final_test_results_ratio_{sample_ratio:.2f}.csv"
+    else:
+        csv_filename = "final_test_results.csv"
+    csv_path = os.path.join(output_dir, csv_filename)
     df_results.to_csv(csv_path, index=False)
     print(f"\n所有評估明細已存入: {csv_path}")
 

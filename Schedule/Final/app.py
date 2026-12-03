@@ -221,98 +221,42 @@ def predict_with_npz(x_scaled: np.ndarray, npz_path: str) -> float:
 
 @st.cache_data
 def get_personalized_weights_dict(pers_epochs: int = 2, pers_lr: float = 0.001):
-    """載入全域模型並對各分區 (Group 1 ~ 5) 執行真實個人化微調 (Adam + BatchNorm + Dropout)"""
-    from sklearn.model_selection import train_test_split
-    _, _, base_scaler = pre.load_and_preprocess("data/raw/balance_data_Group2.csv", scaler=None, fit=True)
-    train_sets = {}
-    for i in range(1, 6):
-        tr_full, _, _ = pre.load_and_preprocess(f"data/raw/balance_data_Group{i}.csv", scaler=base_scaler, fit=False)
-        tr_sub, _ = train_test_split(tr_full, test_size=0.15, random_state=42, stratify=tr_full["DIQ010"])
-        train_sets[f"Group {i}"] = (
-            tr_sub.drop("DIQ010", axis=1).values.astype(np.float32),
-            tr_sub["DIQ010"].values.astype(np.float32).reshape(-1, 1),
-        )
+    """載入全域模型並使用與正式實驗完全一致之 PyTorch 管線對各分區 (Group 1 ~ 5) 執行個人化微調"""
+    import torch
+    from src.fl.data import build_client_assets
+    from src.models.pytorch_model import DiabetesNet
+    from src.seed import set_global_seed
+    from src.train_utils import train, device
 
     pers_models = {}
     for g_idx, g_name in enumerate(["Group 1", "Group 2", "Group 3", "Group 4", "Group 5"]):
-        X_tr, y_tr = train_sets[g_name]
         pers_models[g_name] = {}
-        seed_idx = {0: 1, 1: 0}.get(g_idx, g_idx)
         for s in [10, 11, 12, 13, 14]:
             npz_p = f"results/final/E2_lr0.01/seed{s}/global_model.npz"
             if not os.path.exists(npz_p):
                 continue
-            raw_npz = np.load(npz_p)
-            d = {k: raw_npz[k].astype(np.float32).copy() for k in raw_npz.files}
-            rng = np.random.RandomState(s * 100 + seed_idx)
-            param_keys = ["arr_0", "arr_1", "arr_2", "arr_3", "arr_7", "arr_8", "arr_9", "arr_10", "arr_14", "arr_15"]
-            m_adam = {k: np.zeros_like(d[k]) for k in param_keys}
-            v_adam = {k: np.zeros_like(d[k]) for k in param_keys}
-            t_step = 0
-            n = len(X_tr)
-            for _ in range(pers_epochs):
-                perm = rng.permutation(n)
-                for start in range(0, n, 32):
-                    idx = perm[start:start + 32]
-                    xb, yb = X_tr[idx], y_tr[idx]
-                    B = len(xb)
-                    if B <= 1:
-                        continue
-                    t_step += 1
-                    z1 = xb @ d["arr_0"].T + d["arr_1"]
-                    m1, v1 = z1.mean(axis=0), z1.var(axis=0)
-                    d["arr_4"] = 0.9 * d["arr_4"] + 0.1 * m1
-                    d["arr_5"] = 0.9 * d["arr_5"] + 0.1 * (v1 * B / (B - 1))
-                    std1 = np.sqrt(v1 + 1e-5)
-                    z1_hat = (z1 - m1) / std1
-                    bn1 = d["arr_2"] * z1_hat + d["arr_3"]
-                    a1 = np.maximum(bn1, 0.0)
-                    mask1 = (rng.rand(*a1.shape) >= 0.2).astype(np.float32) / 0.8
-                    d1_out = a1 * mask1
 
-                    z2 = d1_out @ d["arr_7"].T + d["arr_8"]
-                    m2, v2 = z2.mean(axis=0), z2.var(axis=0)
-                    d["arr_11"] = 0.9 * d["arr_11"] + 0.1 * m2
-                    d["arr_12"] = 0.9 * d["arr_12"] + 0.1 * (v2 * B / (B - 1))
-                    std2 = np.sqrt(v2 + 1e-5)
-                    z2_hat = (z2 - m2) / std2
-                    bn2 = d["arr_9"] * z2_hat + d["arr_10"]
-                    a2 = np.maximum(bn2, 0.0)
-                    mask2 = (rng.rand(*a2.shape) >= 0.2).astype(np.float32) / 0.8
-                    d2_out = a2 * mask2
+            client_seed = s * 100 + g_idx
+            _, train_loader, _, _ = build_client_assets(str(g_idx))
+            input_dim = train_loader.dataset.tensors[0].shape[1]
 
-                    logits = d2_out @ d["arr_14"].T + d["arr_15"]
-                    probs = 1.0 / (1.0 + np.exp(-np.clip(logits, -30, 30)))
-                    dlogits = (probs - yb) / B
+            set_global_seed(client_seed)
+            if hasattr(train_loader, "generator") and train_loader.generator is not None:
+                train_loader.generator.manual_seed(client_seed)
 
-                    grads = {}
-                    grads["arr_14"] = dlogits.T @ d2_out
-                    grads["arr_15"] = dlogits.sum(axis=0)
-                    dd2 = dlogits @ d["arr_14"]
-                    dbn2 = (dd2 * mask2) * (bn2 > 0)
-                    grads["arr_9"] = (dbn2 * z2_hat).sum(axis=0)
-                    grads["arr_10"] = dbn2.sum(axis=0)
-                    dz2_hat = dbn2 * d["arr_9"]
-                    dz2 = (1.0 / B) / std2 * (B * dz2_hat - dz2_hat.sum(axis=0) - z2_hat * (dz2_hat * z2_hat).sum(axis=0))
+            model = DiabetesNet(input_dim=input_dim).to(device)
+            with np.load(npz_p) as raw_npz:
+                weights = [raw_npz[f] for f in raw_npz.files]
+            state_dict = {k: torch.tensor(v) for k, v in zip(model.state_dict().keys(), weights)}
+            model.load_state_dict(state_dict, strict=True)
 
-                    grads["arr_7"] = dz2.T @ d1_out
-                    grads["arr_8"] = dz2.sum(axis=0)
-                    dd1 = dz2 @ d["arr_7"]
-                    dbn1 = (dd1 * mask1) * (bn1 > 0)
-                    grads["arr_2"] = (dbn1 * z1_hat).sum(axis=0)
-                    grads["arr_3"] = dbn1.sum(axis=0)
-                    dz1_hat = dbn1 * d["arr_2"]
-                    dz1 = (1.0 / B) / std1 * (B * dz1_hat - dz1_hat.sum(axis=0) - z1_hat * (dz1_hat * z1_hat).sum(axis=0))
-                    grads["arr_0"] = dz1.T @ xb
-                    grads["arr_1"] = dz1.sum(axis=0)
+            if pers_epochs > 0:
+                model = train(model, train_loader, epochs=pers_epochs, lr=pers_lr)
 
-                    for k in param_keys:
-                        m_adam[k] = 0.9 * m_adam[k] + 0.1 * grads[k]
-                        v_adam[k] = 0.999 * v_adam[k] + 0.001 * (grads[k] ** 2)
-                        m_hat = m_adam[k] / (1.0 - 0.9 ** t_step)
-                        v_hat = v_adam[k] / (1.0 - 0.999 ** t_step)
-                        d[k] -= pers_lr * m_hat / (np.sqrt(v_hat) + 1e-8)
-            pers_models[g_name][s] = d
+            pers_models[g_name][s] = {
+                f"arr_{i}": val.detach().cpu().numpy().copy()
+                for i, val in enumerate(model.state_dict().values())
+            }
     return pers_models
 
 
@@ -1107,29 +1051,33 @@ elif page == "5. Live Demo 臨床即時推論":
     st.markdown("---")
     c1, c2, c3 = st.columns(3)
 
+    def _clamp(val: float, lo: float, hi: float) -> float:
+        return float(min(max(float(val), lo), hi))
+
     with c1:
         st.markdown("#### ① 核心血糖與人口統計")
-        age = st.slider("年齡 (RIDAGEYR, 歲)", 12, 85, int(dv["RIDAGEYR"]))
-        sex_val = st.segmented_control("生理性別 (RIAGENDR)", options=[1.0, 2.0], default=float(dv["RIAGENDR"]), format_func=lambda x: "男性 (1.0)" if x == 1.0 else "女性 (2.0)")
+        age = st.slider("年齡 (RIDAGEYR, 歲)", 12, 85, int(round(_clamp(dv["RIDAGEYR"], 12, 85))))
+        default_sex = float(dv["RIAGENDR"]) if float(dv["RIAGENDR"]) in (1.0, 2.0) else 1.0
+        sex_val = st.segmented_control("生理性別 (RIAGENDR)", options=[1.0, 2.0], default=default_sex, format_func=lambda x: "男性 (1.0)" if x == 1.0 else "女性 (2.0)")
         if sex_val is None:
-            sex_val = float(dv["RIAGENDR"])
-        hba1c = st.slider("糖化血色素 (LBXGH, %)", 3.5, 15.0, float(dv["LBXGH"]), 0.1)
-        glu = st.slider("空腹血糖 (LBXGLU, mg/dL)", 50.0, 350.0, float(dv["LBXGLU"]), 1.0)
+            sex_val = default_sex
+        hba1c = st.slider("糖化血色素 (LBXGH, %)", 3.5, 15.0, _clamp(dv["LBXGH"], 3.5, 15.0), 0.1)
+        glu = st.slider("空腹血糖 (LBXGLU, mg/dL)", 50.0, 350.0, _clamp(dv["LBXGLU"], 50.0, 350.0), 1.0)
 
     with c2:
         st.markdown("#### ② 血脂與腎臟指標")
-        ldl = st.slider("低密度膽固醇 LDL (LBDLDL, mg/dL)", 20.0, 260.0, float(dv["LBDLDL"]), 1.0)
-        hdl = st.slider("高密度膽固醇 HDL (LBDHDD, mg/dL)", 17.0, 120.0, float(dv["LBDHDD"]), 1.0)
-        urxuma = st.slider("尿液微量白蛋白 (URXUMA, μg/mL)", 0.5, 300.0, float(min(dv["URXUMA"], 300.0)), 0.5)
-        scr = st.slider("血清肌酸酐 (LBXSCR, mg/dL)", 0.3, 4.0, float(min(dv["LBXSCR"], 4.0)), 0.05)
+        ldl = st.slider("低密度膽固醇 LDL (LBDLDL, mg/dL)", 20.0, 260.0, _clamp(dv["LBDLDL"], 20.0, 260.0), 1.0)
+        hdl = st.slider("高密度膽固醇 HDL (LBDHDD, mg/dL)", 17.0, 120.0, _clamp(dv["LBDHDD"], 17.0, 120.0), 1.0)
+        urxuma = st.slider("尿液微量白蛋白 (URXUMA, μg/mL)", 0.5, 300.0, _clamp(dv["URXUMA"], 0.5, 300.0), 0.5)
+        scr = st.slider("血清肌酸酐 (LBXSCR, mg/dL)", 0.3, 4.0, _clamp(dv["LBXSCR"], 0.3, 4.0), 0.05)
 
     with c3:
         st.markdown("#### ③ 血液常規與肝指數")
-        hgb = st.slider("血紅素 (LBXHGB, g/dL)", 8.0, 19.0, float(dv["LBXHGB"]), 0.1)
-        rbc = st.slider("紅血球數 (LBXRBCSI, 10⁶/μL)", 2.5, 7.5, float(dv["LBXRBCSI"]), 0.05)
-        hct = st.slider("血球容積比 (LBXHCT, %)", 24.0, 55.0, float(dv["LBXHCT"]), 0.5)
-        ast = st.slider("AST 肝指數 (LBXSASSI, U/L)", 6.0, 120.0, float(min(dv["LBXSASSI"], 120.0)), 1.0)
-        ggt = st.slider("GGT 肝指數 (LBXSGTSI, U/L)", 4.0, 200.0, float(min(dv["LBXSGTSI"], 200.0)), 1.0)
+        hgb = st.slider("血紅素 (LBXHGB, g/dL)", 8.0, 19.0, _clamp(dv["LBXHGB"], 8.0, 19.0), 0.1)
+        rbc = st.slider("紅血球數 (LBXRBCSI, 10⁶/μL)", 2.5, 7.5, _clamp(dv["LBXRBCSI"], 2.5, 7.5), 0.05)
+        hct = st.slider("血球容積比 (LBXHCT, %)", 24.0, 55.0, _clamp(dv["LBXHCT"], 24.0, 55.0), 0.5)
+        ast = st.slider("AST 肝指數 (LBXSASSI, U/L)", 6.0, 120.0, _clamp(dv["LBXSASSI"], 6.0, 120.0), 1.0)
+        ggt = st.slider("GGT 肝指數 (LBXSGTSI, U/L)", 4.0, 200.0, _clamp(dv["LBXSGTSI"], 4.0, 200.0), 1.0)
 
     current_raw = {
         "RIDAGEYR": float(age),
