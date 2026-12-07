@@ -272,7 +272,7 @@ def build_feature_vector(raw_dict: dict, scaler) -> np.ndarray:
 # ==========================================
 # 側邊欄導覽
 # ==========================================
-st.sidebar.title("聯邦式學習應用於慢性病風險預測")
+st.sidebar.title("聯邦學習慢性病風險預測系統")
 st.sidebar.caption("Federated Learning on Multi-Cycle NHANES")
 st.sidebar.markdown("---")
 
