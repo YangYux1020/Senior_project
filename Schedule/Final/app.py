@@ -282,7 +282,7 @@ page = st.sidebar.radio(
         "1. 研究動機與 Non-IID 數據",
         "2. 聯邦學習架構與可重現性",
         "3. 兩階段超參數調優",
-        "4. 最終盲測效能對決",
+        "4. 保留測試集評估 (Held-out Test)",
         "5. Live Demo 臨床即時推論",
     ],
 )
@@ -314,21 +314,21 @@ if page == "1. 研究動機與 Non-IID 數據":
 
     # 頂部關鍵指標卡
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("醫療時間分區", "5 Groups", "2003 ~ 2023 年")
+    k1.metric("模擬醫院節點", "5 Groups", "NHANES 2003 ~ 2023 切分（非真實醫院）")
     k2.metric("總樣本規模", f"{len(raw_df):,} 筆", "Group 1 (1,074) ~ Group 5 (3,711)")
     k3.metric("輸入特徵維度", "16 項", "13 生理指標 + 3 交互特徵")
-    k4.metric("各分區健康比例", "2 : 1", "66.7% 健康 / 33.3% 高風險")
+    k4.metric("各分區類別比例", "2 : 1", "66.7% 非糖尿病 / 33.3% 糖尿病（含前期）")
 
     st.markdown("---")
 
     # 三大核心設計標題卡
     c1, c2, c3 = st.columns(3)
     with c1:
-        st.markdown('<div class="tag-box">① 隱私法規與跨院資料限制 (PDPA / GDPR)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="tag-box">① 原始資料保留本地以降低共享風險</div>', unsafe_allow_html=True)
     with c2:
-        st.markdown('<div class="tag-box">② 二元風險定義 (健康：高風險)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="tag-box">② 當下狀態二元分類 ⭢ 非糖尿病 vs. 糖尿病（含前期）</div>', unsafe_allow_html=True)
     with c3:
-        st.markdown('<div class="tag-box">③ 防資料外洩之統一標準化 (2003–2006)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="tag-box">③ 防跨節點統計外洩之凍結標準化 (2003–2006)</div>', unsafe_allow_html=True)
 
     st.markdown("---")
 
@@ -346,7 +346,7 @@ if page == "1. 研究動機與 Non-IID 數據":
                 .size()
                 .reset_index(name="Count")
             )
-            grp_counts["Label"] = grp_counts["DIQ010"].map({0.0: "健康 (0.0)", 1.0: "高風險 (1.0)"})
+            grp_counts["Label"] = grp_counts["DIQ010"].map({0.0: "非糖尿病 (0.0)", 1.0: "糖尿病（含前期）(1.0)"})
             fig_cnt = px.bar(
                 grp_counts,
                 x="Group",
@@ -354,8 +354,8 @@ if page == "1. 研究動機與 Non-IID 數據":
                 color="Label",
                 barmode="group",
                 text="Count",
-                color_discrete_map={"健康 (0.0)": "#3b82f6", "高風險 (1.0)": "#ef4444"},
-                title="各醫療分區 (Group 1 ~ 5) 正負樣本數分佈 (樣本量高度不均 + 健康:高風險 2:1 比例)",
+                color_discrete_map={"非糖尿病 (0.0)": "#3b82f6", "糖尿病（含前期）(1.0)": "#ef4444"},
+                title="各模擬醫院節點 (Group 1 ~ 5) 樣本數分佈 (依 NHANES 時期切分 + 2:1 類別比例)",
             )
             fig_cnt.update_layout(height=400, xaxis_title="", yaxis_title="樣本數", legend_title="類別")
             st.plotly_chart(fig_cnt, use_container_width=True)
@@ -456,9 +456,14 @@ elif page == "2. 聯邦學習架構與可重現性":
     st.subheader("四種機器學習訓練範式對照")
     paradigm_df = pd.DataFrame({
         "訓練範式": ["集中式訓練 (Centralized)", "單機獨立訓練 (Local-only)", "循序接力學習 (Sequential)", "水平聯邦學習 (FedAvg - 本系統)"],
-        "原始病歷位置": ["集中上傳單一伺服器", "保留於各醫院本地", "保留於各醫院本地", "保留於各醫院本地（僅傳權重）"],
-        "隱私保護性": ["⚠️ 隱私外洩風險", "✅ 原始資料不出院", "✅ 原始資料不出院", "✅ 原始資料不出院"],
-        "跨院知識共享": ["✅ 資料完整共享", "⚠️ 資料孤島", "⚠️ 遺忘早期分區", "✅ 全局加權聚合 + 本地個人化微調"],
+        "原始資料位置": ["集中上傳單一伺服器", "保留於各節點本地", "保留於各節點本地", "保留於各節點本地（僅傳權重）"],
+        "資料共享與外洩風險": [
+            "⚠️ 集中傳輸外洩風險高",
+            "✅ 原始資料保留本地",
+            "⚠️ 原始資料保留本地（模型依序傳遞）",
+            "⚠️ 降低資料共享風險（模型更新仍需 DP／安全聚合防護）",
+        ],
+        "跨節點知識共享": ["✅ 資料完整共享", "⚠️ 資料孤島", "⚠️ 遺忘早期分區", "✅ 全域加權聚合 + 本地個人化微調"],
     })
     st.dataframe(paradigm_df, use_container_width=True, hide_index=True)
 
@@ -494,7 +499,8 @@ elif page == "2. 聯邦學習架構與可重現性":
         st.dataframe(arch_df, use_container_width=True, hide_index=True)
 
     st.markdown("---")
-    st.subheader("零誤差可重現性實測驗證 (check_repro.py 實測結果)")
+    st.subheader("固定環境可重現性實測驗證 (check_repro.py 實測結果)")
+    st.caption("於固定單一硬體、CUDA 與套件版本環境下驗證：同種子執行產出完全一致的權重（0.00e+00 差異）；不宣稱跨硬體或不同版本環境必然一致。")
 
     r_col1, r_col2 = st.columns(2)
     r_col1.metric("相同種子權重最大差 (Seed 0 vs 0)", "0.00e+00", "通過 (< 1e-6 標準)")
@@ -523,7 +529,7 @@ elif page == "3. 兩階段超參數調優":
     st.title("3. 兩階段超參數調優：Stage A / Stage B 實測")
 
     k1, k2, k3 = st.columns(3)
-    k1.metric("實驗規模", "50 場模擬", "Stage A (25) + Stage B (25)")
+    k1.metric("實驗規模", "50 場模擬", "Stage A (5×5=25) + Stage B (5×5=25)")
     k2.metric("Stage A 最佳本地週期", "E* = 2", "F1 / Acc / Loss 優於高週期且 6 回合快速收斂")
     k3.metric("Stage B 最佳學習率", "lr* = 0.01", "兼顧快速收斂與低方差（lr ≥ 0.03 明顯退化）")
 
@@ -541,7 +547,7 @@ elif page == "3. 兩階段超參數調優":
 
     tab_sa, tab_sb = st.tabs([
         "🔹 階段 A：本地週期掃描 (E ∈ {1, 2, 3, 5, 10})",
-        "🔸 階段 B：學習率掃描 (lr ∈ {0.001 ~ 0.1})",
+        "🔸 階段 B：學習率掃描 (lr ∈ {0.001, 0.003, 0.01, 0.03, 0.1})",
     ])
 
     with tab_sa:
@@ -628,8 +634,9 @@ elif page == "3. 兩階段超參數調優":
 # ==========================================
 # 章節 4：最終盲測效能對決 + 小醫院少樣本賦能實驗 + 個人化微調最佳化
 # ==========================================
-elif page == "4. 最終盲測效能對決":
-    st.title("4. 最終效能評估：全新種子 (Seeds 10~14) 三方盲測與小醫院少樣本賦能驗證")
+elif page == "4. 保留測試集評估 (Held-out Test)":
+    st.title("4. 保留測試集評估 (Held-out Test Evaluation)：Seeds 10~14 穩定性驗證與模擬小型用戶端實驗")
+    st.caption("20% 保留測試集於資料前處理即固定切分（random_state=42）且從未用於訓練或調參；Seeds 10–14 用於檢驗不同隨機初始化下的穩定性。")
 
     df_base = pd.read_csv("results/final/final_test_results.csv")
     df_pers = load_pers_tuning()
@@ -640,21 +647,13 @@ elif page == "4. 最終盲測效能對決":
         scenario_options = [
             "100% 完整資料 (每院 660~1682 筆)",
             "Asymmetric (小診所5% + 醫學中心100%)",
-            "5% 極稀缺 (每院 33~84 筆)",
-            "10% 稀缺 (每院 66~168 筆)",
-            "20% 低量 (每院 132~336 筆)",
-            "50% 中量 (每院 330~841 筆)",
         ]
         scenario_display_map = {
-            "100% 完整資料 (每院 660~1682 筆)": "📊 100% 完整資料基準 (每院 730~2,522 筆)",
-            "Asymmetric (小診所5% + 醫學中心100%)": "🏥 偏鄉小診所情境 (Group 1~3 僅 5% [36~71筆] + 醫學中心 100%)",
-            "5% 極稀缺 (每院 33~84 筆)": "🏥 5% 極稀缺情境 (每院僅 36~126 筆)",
-            "10% 稀缺 (每院 66~168 筆)": "🏥 10% 稀缺情境 (每院 73~252 筆)",
-            "20% 低量 (每院 132~336 筆)": "🏥 20% 低量情境 (每院 146~504 筆)",
-            "50% 中量 (每院 330~841 筆)": "🏥 50% 中量情境 (每院 365~1,261 筆)",
+            "100% 完整資料 (每院 660~1682 筆)": "📊 100% 完整資料基準 (每節點 730~2,522 筆)",
+            "Asymmetric (小診所5% + 醫學中心100%)": "🏥 模擬小型用戶端情境 (Group 1~3 僅 5% 標註 [36~71筆] + Group 4~5 100%)",
         }
         scenario_choice = st.selectbox(
-            "醫療院所資料規模情境",
+            "模擬節點資料規模情境",
             options=scenario_options,
             index=0,
             format_func=lambda s: scenario_display_map.get(s, s),
@@ -733,8 +732,8 @@ elif page == "4. 最終盲測效能對決":
         per_delta = f"{per_mean - loc_mean:+.4f} vs Local Only"
         d_color = "inverse"
     else:
-        glb_delta = f"{(glb_mean - loc_mean) * 100:+.2f} % vs Local Only"
-        per_delta = f"{(per_mean - loc_mean) * 100:+.2f} % vs Local Only"
+        glb_delta = f"{glb_mean - loc_mean:+.4f} ({(glb_mean - loc_mean) * 100:+.2f} pp) vs Local"
+        per_delta = f"{per_mean - loc_mean:+.4f} ({(per_mean - loc_mean) * 100:+.2f} pp) vs Local"
         d_color = "normal"
 
     # 頂部三種模型數值標籤 (Local Only、Global Only、Personalized FL)
@@ -752,8 +751,8 @@ elif page == "4. 最終盲測效能對決":
     st.markdown("---")
 
     tab_main, tab_scarcity, tab_tune = st.tabs([
-        "🏆 三方盲測對決 (Local-only vs Global-only vs Personalized)",
-        "🏥 進階實驗：偏鄉小醫院少樣本聯邦賦能驗證 (5% ~ 100% 標註規模)",
+        "🏆 保留測試集評估 (Held-out Test Evaluation)",
+        "🏥 進階實驗：5% 模擬小型用戶端情境驗證",
         "🔬 進階實驗：個人化微調強度最佳化 (消除 Group 5 個人化漂移)",
     ])
 
@@ -810,7 +809,7 @@ elif page == "4. 最終盲測效能對決":
 
     with tab_scarcity:
         if not df_scar.empty:
-            st.subheader("偏鄉小診所賦能實驗：當小型醫院僅有 5% 標註病歷 (36~71 筆) 時，聯邦學習帶來壓倒性躍升")
+            st.subheader("模擬小型用戶端情境 (Simulated Small-Client Scenario)：5% 標註資料 (36~71 筆) 對比")
             asym_df = df_scar[df_scar["scenario"] == "Asymmetric (小診所5% + 醫學中心100%)"].copy()
             clinics_df = asym_df[asym_df["client"].isin(["Group1", "Group2", "Group3"])]
 
@@ -820,114 +819,68 @@ elif page == "4. 最終盲測效能對決":
 
             sk1, sk2, sk3, sk4 = st.columns(4)
             sk1.metric(
-                "偏鄉小診所 (Group 1~3) 樣本數",
-                "36 ~ 71 筆/院",
-                "僅 5% 標註病歷 (極度稀缺)",
+                "模擬小型用戶端 (Group 1~3)",
+                "36 ~ 71 筆/節點",
+                "僅保留 5% 標註資料",
                 delta_color="off",
             )
             sk2.metric(
-                "小診所 Local-only 平均表現",
-                f"F1: {c_loc['f1'].mean():.4f}",
-                f"AUC: {c_loc['auc'].mean():.4f} ｜ Acc: {c_loc['accuracy'].mean():.4f}",
+                "小型節點 Local-only 平均表現",
+                f"AUC: {c_loc['auc'].mean():.4f}",
+                f"F1: {c_loc['f1'].mean():.4f} ｜ Acc: {c_loc['accuracy'].mean():.4f}",
                 delta_color="off",
             )
             sk3.metric(
-                "小診所 Global-only 聯邦賦能",
-                f"F1: {c_glb['f1'].mean():.4f}",
-                f"+{(c_glb['f1'].mean() - c_loc['f1'].mean())*100:.2f} % F1 ｜ +{(c_glb['auc'].mean() - c_loc['auc'].mean())*100:.2f} % AUC",
+                "小型節點 Global-only 表現",
+                f"AUC: {c_glb['auc'].mean():.4f}",
+                f"+{c_glb['auc'].mean() - c_loc['auc'].mean():.4f} AUC (+{(c_glb['auc'].mean() - c_loc['auc'].mean())*100:.2f} pp) ｜ +{(c_glb['f1'].mean() - c_loc['f1'].mean())*100:.2f} pp F1",
             )
             sk4.metric(
-                "小診所 Personalized 聯邦微調",
-                f"F1: {c_per['f1'].mean():.4f}",
-                f"+{(c_per['f1'].mean() - c_loc['f1'].mean())*100:.2f} % F1 ｜ +{(c_per['accuracy'].mean() - c_loc['accuracy'].mean())*100:.2f} % Acc",
+                "小型節點 Personalized FL 表現",
+                f"AUC: {c_per['auc'].mean():.4f}",
+                f"+{c_per['auc'].mean() - c_loc['auc'].mean():.4f} AUC (+{(c_per['auc'].mean() - c_loc['auc'].mean())*100:.2f} pp) ｜ +{(c_per['f1'].mean() - c_loc['f1'].mean())*100:.2f} pp F1",
             )
 
-            sc_left, sc_right = st.columns(2)
-            with sc_left:
-                asym_grp = (
-                    asym_df.groupby(["client", "model_type"], sort=False)[metric_choice]
-                    .agg(mean="mean", std=lambda x: np.std(x, ddof=0))
-                    .reset_index()
-                )
-                asym_grp["client_label"] = asym_grp["client"].map({
-                    "Group1": "Group 1 (小診所 36筆)",
-                    "Group2": "Group 2 (小診所 50筆)",
-                    "Group3": "Group 3 (小診所 71筆)",
-                    "Group4": "Group 4 (醫學中心 1766筆)",
-                    "Group5": "Group 5 (醫學中心 2522筆)",
-                })
-                fig_asym = px.bar(
-                    asym_grp,
-                    x="client_label",
-                    y="mean",
-                    error_y="std",
-                    color="model_type",
-                    barmode="group",
-                    text=asym_grp["mean"].map(lambda v: f"{v:.4f}"),
-                    title=f"不對稱醫療網：小診所 (5% 病歷) vs 醫學中心 (100% 病歷) 測試集 {cur_label}",
-                    color_discrete_map={
-                        "Local-only": "#f97316",
-                        "Global-only": "#10b981",
-                        "Personalized": "#6366f1",
-                    },
-                )
-                if y_zoom and metric_choice != "loss":
-                    low_a = max(0.65, float(asym_grp["mean"].min()) - 0.03)
-                    high_a = min(0.99, float(asym_grp["mean"].max()) + 0.025)
-                    fig_asym.update_yaxes(range=[low_a, high_a])
-                fig_asym.update_layout(height=410, xaxis_title="", yaxis_title=cur_label, legend_title="模型架構")
-                st.plotly_chart(fig_asym, use_container_width=True)
-
-            with sc_right:
-                ratio_order = [
-                    "5% 極稀缺 (每院 33~84 筆)",
-                    "10% 稀缺 (每院 66~168 筆)",
-                    "20% 低量 (每院 132~336 筆)",
-                    "50% 中量 (每院 330~841 筆)",
-                    "100% 完整資料 (每院 660~1682 筆)",
-                ]
-                short_map = {
-                    "5% 極稀缺 (每院 33~84 筆)": "5% (36~126筆)",
-                    "10% 稀缺 (每院 66~168 筆)": "10% (73~252筆)",
-                    "20% 低量 (每院 132~336 筆)": "20% (146~504筆)",
-                    "50% 中量 (每院 330~841 筆)": "50% (365~1261筆)",
-                    "100% 完整資料 (每院 660~1682 筆)": "100% (730~2522筆)",
-                }
-                curve_df = (
-                    df_scar[df_scar["scenario"].isin(ratio_order)]
-                    .groupby(["scenario", "model_type"], sort=False)[metric_choice]
-                    .agg(mean="mean", std=lambda x: np.std(x, ddof=0))
-                    .reset_index()
-                )
-                curve_df["scenario"] = pd.Categorical(curve_df["scenario"], categories=ratio_order, ordered=True)
-                curve_df = curve_df.sort_values("scenario")
-                curve_df["ratio_label"] = curve_df["scenario"].map(short_map)
-
-                fig_curve = px.line(
-                    curve_df,
-                    x="ratio_label",
-                    y="mean",
-                    color="model_type",
-                    markers=True,
-                    text=curve_df["mean"].map(lambda v: f"{v:.4f}"),
-                    title=f"樣本規模稀缺曲線 (5% → 100%)：單機訓練隨樣本減少急遽崩跌 vs 聯邦學習維持高檔 ({cur_label})",
-                    color_discrete_map={
-                        "Local-only": "#f97316",
-                        "Global-only": "#10b981",
-                        "Personalized": "#6366f1",
-                    },
-                )
-                fig_curve.update_traces(textposition="top center", line=dict(width=3))
-                if y_zoom and metric_choice != "loss":
-                    low_c = max(0.70, float(curve_df["mean"].min()) - 0.02)
-                    high_c = min(0.95, float(curve_df["mean"].max()) + 0.02)
-                    fig_curve.update_yaxes(range=[low_c, high_c])
-                fig_curve.update_layout(height=410, xaxis_title="各院可用標註訓練資料比例", yaxis_title=f"全區平均 {cur_label}", legend_title="模型架構")
-                st.plotly_chart(fig_curve, use_container_width=True)
+            asym_grp = (
+                asym_df.groupby(["client", "model_type"], sort=False)[metric_choice]
+                .agg(mean="mean", std=lambda x: np.std(x, ddof=0))
+                .reset_index()
+            )
+            asym_grp["client_label"] = asym_grp["client"].map({
+                "Group1": "Group 1 (模擬小節點 36筆)",
+                "Group2": "Group 2 (模擬小節點 50筆)",
+                "Group3": "Group 3 (模擬小節點 71筆)",
+                "Group4": "Group 4 (模擬大節點 1766筆)",
+                "Group5": "Group 5 (模擬大節點 2522筆)",
+            })
+            fig_asym = px.bar(
+                asym_grp,
+                x="client_label",
+                y="mean",
+                error_y="std",
+                color="model_type",
+                barmode="group",
+                text=asym_grp["mean"].map(lambda v: f"{v:.4f}"),
+                title=f"模擬小型用戶端 (5% 標註) vs 大型節點 (100% 標註) 測試集 {cur_label}",
+                color_discrete_map={
+                    "Local-only": "#f97316",
+                    "Global-only": "#10b981",
+                    "Personalized": "#6366f1",
+                },
+            )
+            if y_zoom and metric_choice != "loss":
+                low_a = max(0.65, float(asym_grp["mean"].min()) - 0.03)
+                high_a = min(0.99, float(asym_grp["mean"].max()) + 0.025)
+                fig_asym.update_yaxes(range=[low_a, high_a])
+            fig_asym.update_layout(height=430, xaxis_title="", yaxis_title=cur_label, legend_title="模型架構")
+            st.plotly_chart(fig_asym, use_container_width=True)
 
             # 彙整比較表
             scar_summary = []
-            all_scenarios = ["Asymmetric (小診所5% + 醫學中心100%)"] + ratio_order
+            all_scenarios = [
+                "Asymmetric (小診所5% + 醫學中心100%)",
+                "100% 完整資料 (每院 660~1682 筆)",
+            ]
             for sc_name in all_scenarios:
                 sub_s = df_scar[df_scar["scenario"] == sc_name]
                 if sub_s.empty:
@@ -936,17 +889,17 @@ elif page == "4. 最終盲測效能對決":
                 g_s = sub_s[sub_s["model_type"] == "Global-only"]
                 p_s = sub_s[sub_s["model_type"] == "Personalized"]
                 scar_summary.append({
-                    "醫療資料規模情境": scenario_display_map.get(sc_name, sc_name),
+                    "模擬資料規模情境": scenario_display_map.get(sc_name, sc_name),
                     "Local-only (AUC / F1 / Acc)": f"{l_s['auc'].mean():.4f} / {l_s['f1'].mean():.4f} / {l_s['accuracy'].mean():.4f}",
                     "Global-only (AUC / F1 / Acc)": f"{g_s['auc'].mean():.4f} / {g_s['f1'].mean():.4f} / {g_s['accuracy'].mean():.4f}",
                     "Personalized (AUC / F1 / Acc)": f"{p_s['auc'].mean():.4f} / {p_s['f1'].mean():.4f} / {p_s['accuracy'].mean():.4f}",
-                    "聯邦賦能增益 (Personalized vs Local)": (
-                        f"AUC {(p_s['auc'].mean() - l_s['auc'].mean())*100:+.2f} % ｜ "
-                        f"F1 {(p_s['f1'].mean() - l_s['f1'].mean())*100:+.2f} % ｜ "
-                        f"Acc {(p_s['accuracy'].mean() - l_s['accuracy'].mean())*100:+.2f} %"
+                    "絕對增益 (Personalized vs Local)": (
+                        f"AUC {p_s['auc'].mean() - l_s['auc'].mean():+.4f} ({(p_s['auc'].mean() - l_s['auc'].mean())*100:+.2f} pp) ｜ "
+                        f"F1 {p_s['f1'].mean() - l_s['f1'].mean():+.4f} ({(p_s['f1'].mean() - l_s['f1'].mean())*100:+.2f} pp) ｜ "
+                        f"Acc {p_s['accuracy'].mean() - l_s['accuracy'].mean():+.4f} ({(p_s['accuracy'].mean() - l_s['accuracy'].mean())*100:+.2f} pp)"
                     ),
                 })
-            st.markdown("#### 各資料規模情境下三方模型表現與聯邦賦能增益總表 (Seeds 10~14 平均)")
+            st.markdown("#### 模擬小型用戶端情境 vs. 完整資料基準總表 (Seeds 10~14 平均)")
             st.dataframe(pd.DataFrame(scar_summary), use_container_width=True, hide_index=True)
 
     with tab_tune:
@@ -1003,7 +956,7 @@ elif page == "4. 最終盲測效能對決":
 # ==========================================
 elif page == "5. Live Demo 臨床即時推論":
     st.title("5. Live Demo：真實聯邦全域模型 (DiabetesNet) 即時推論")
-    st.caption("載入 `results/final/E2_lr0.01/seed10~14/global_model.npz` 真實權重與歷史基準 (Group 2, 2003–2006) `StandardScaler` 進行 16 維前向傳播（僅供學術展示，非醫療診斷）")
+    st.caption("載入 `results/final/E2_lr0.01/seed10~14/global_model.npz` 真實權重與歷史基準 (Group 2, 2003–2006) `StandardScaler` 進行 16 維前向傳播。註：本模型依 NHANES `DIQ010` 分類「當下非糖尿病 vs. 糖尿病（含前期）」，並非預測未來發病（僅供學術展示，非醫療診斷）。")
 
     scaler, healthy_medians = get_base_scaler_and_medians()
     raw_df = load_raw_partitions()
@@ -1036,14 +989,14 @@ elif page == "5. Live Demo 臨床即時推論":
     if b2.button("🟡 載入糖尿病前期案例", use_container_width=True):
         st.session_state.demo_vals = dict(PRE_BORDER)
         st.session_state.demo_meta = "預設範例：糖尿病前期邊緣案例"
-    if b3.button("🔴 載入高風險典型案例", use_container_width=True):
+    if b3.button("🔴 載入糖尿病典型案例", use_container_width=True):
         st.session_state.demo_vals = dict(PRE_HIGH)
-        st.session_state.demo_meta = "預設範例：高風險典型案例"
+        st.session_state.demo_meta = "預設範例：糖尿病典型案例"
     if b4.button("🎲 隨機抽樣真實 NHANES 案例", use_container_width=True):
         sample_row = raw_df.sample(1).iloc[0]
         st.session_state.demo_vals = {k: float(sample_row[k]) for k in RAW_FEATURES}
-        true_lbl = "高風險 (DIQ010=1.0)" if sample_row["DIQ010"] == 1.0 else "健康 (DIQ010=0.0)"
-        st.session_state.demo_meta = f"真實抽樣個案｜來源分區：{sample_row['Group']}｜真實診斷：{true_lbl}"
+        true_lbl = "糖尿病（含前期）(DIQ010=1.0)" if sample_row["DIQ010"] == 1.0 else "非糖尿病 (DIQ010=0.0)"
+        st.session_state.demo_meta = f"真實抽樣個案｜來源分區：{sample_row['Group']}｜真實標籤：{true_lbl}"
 
     dv = st.session_state.demo_vals
     st.markdown(f'<div class="tag-box">📌 當前檢視個案：{st.session_state.get("demo_meta", "")}</div>', unsafe_allow_html=True)
@@ -1101,7 +1054,7 @@ elif page == "5. Live Demo 臨床即時推論":
     lipid_r = current_raw["LBDLDL"] / max(current_raw["LBDHDD"], 1.0)
 
     d1, d2, d3 = st.columns(3)
-    d1.metric("衍生特徵 ①：GH_GLU_Interact (LBXGH × LBXGLU)", f"{gh_glu:.1f}", "高風險 (> 700)" if gh_glu > 700 else "正常區間", delta_color="inverse")
+    d1.metric("衍生特徵 ①：GH_GLU_Interact (LBXGH × LBXGLU)", f"{gh_glu:.1f}", "超過警戒值 (> 700)" if gh_glu > 700 else "正常區間", delta_color="inverse")
     d2.metric("衍生特徵 ②：UACR_Proxy (URXUMA / LBXSCR)", f"{uacr:.2f}", "微量白蛋白尿 (> 30)" if uacr > 30 else "正常區間", delta_color="inverse")
     d3.metric("衍生特徵 ③：Lipid_Ratio (LBDLDL / LBDHDD)", f"{lipid_r:.2f}", "血脂比偏高 (> 3.0)" if lipid_r > 3.0 else "正常區間", delta_color="inverse")
 
@@ -1117,7 +1070,7 @@ elif page == "5. Live Demo 臨床即時推論":
             format_func=lambda m: (
                 "🌐 Global-only（聯邦全域模型 E*=2, lr*=0.01）"
                 if m == "Global-only"
-                else f"🏥 Personalized FL — {m} 個人化微調模型 (E_p=2, lr_p=0.001)"
+                else f"🏥 Personalized FL — {m} 模擬節點微調模型 (E_p=2, lr_p=0.001)"
             ),
         )
 
@@ -1145,14 +1098,14 @@ elif page == "5. Live Demo 臨床即時推論":
         for s in [10, 11, 12, 13, 14]
         if os.path.exists(f"results/final/E2_lr0.01/seed{s}/global_model.npz")
     ]
-    hosp_compare_rows.append({"模型": "Global-only", "平均風險 (%)": float(np.mean(glb_vals)), "類型": "Global"})
+    hosp_compare_rows.append({"模型": "Global-only", "狀態預測機率 (%)": float(np.mean(glb_vals)), "類型": "Global"})
     for g_name in ["Group 1", "Group 2", "Group 3", "Group 4", "Group 5"]:
         p_vals = [
             predict_with_weights(x_scaled, pers_models_dict[g_name][s]) * 100.0
             for s in [10, 11, 12, 13, 14]
             if s in pers_models_dict.get(g_name, {})
         ]
-        hosp_compare_rows.append({"模型": f"Pers ({g_name})", "平均風險 (%)": float(np.mean(p_vals)), "類型": "Personalized"})
+        hosp_compare_rows.append({"模型": f"Pers ({g_name})", "狀態預測機率 (%)": float(np.mean(p_vals)), "類型": "Personalized"})
 
     # 計算單一特徵邊際貢獻（將單一特徵替換為健康中位數後之預測差值）
     contrib_rows = []
@@ -1167,9 +1120,9 @@ elif page == "5. Live Demo 臨床即時推論":
         alt_p = predict_with_weights(build_feature_vector(alt_raw, scaler), ref_weights) * 100.0
         contrib_rows.append({
             "特徵": FEATURE_LABELS.get(feat, feat),
-            "風險影響 (百分點)": base_p - alt_p,
+            "機率影響 (百分點)": base_p - alt_p,
         })
-    contrib_df = pd.DataFrame(contrib_rows).sort_values("風險影響 (百分點)", key=lambda s: s.abs(), ascending=True).tail(8)
+    contrib_df = pd.DataFrame(contrib_rows).sort_values("機率影響 (百分點)", key=lambda s: s.abs(), ascending=True).tail(8)
 
     res_left, res_mid, res_right = st.columns([1.3, 1.2, 1.5])
 
@@ -1178,7 +1131,7 @@ elif page == "5. Live Demo 臨床即時推論":
             mode="gauge+number",
             value=mean_prob,
             number={"suffix": "%", "font": {"size": 44}},
-            title={"text": f"{demo_model_mode} 預測風險機率 (±{std_prob:.2f}%)", "font": {"size": 16}},
+            title={"text": f"{demo_model_mode} 糖尿病（含前期）狀態預測機率 (±{std_prob:.2f}%)", "font": {"size": 15}},
             gauge={
                 "axis": {"range": [0, 100]},
                 "bar": {"color": "#ef4444" if mean_prob >= 50 else "#10b981"},
@@ -1194,39 +1147,39 @@ elif page == "5. Live Demo 臨床即時推論":
         st.plotly_chart(fig_gauge, use_container_width=True)
 
         if mean_prob >= 75:
-            st.error(f"🔴 **高風險族群 (≥ 75%)**：預測機率 {mean_prob:.2f}%（跨越 50% 決策門檻）")
+            st.error(f"🔴 **高機率判定為糖尿病（含前期）狀態 (≥ 75%)**：預測機率 {mean_prob:.2f}%（跨越 50% 決策門檻）")
         elif mean_prob >= 50:
-            st.warning(f"🟡 **中度 / 邊緣風險 (50% ~ 75%)**：預測機率 {mean_prob:.2f}%（跨越 50% 決策門檻）")
+            st.warning(f"🟡 **中度／邊緣機率區間 (50% ~ 75%)**：預測機率 {mean_prob:.2f}%（跨越 50% 決策門檻）")
         else:
-            st.success(f"🟢 **低風險健康族群 (< 50%)**：預測機率 {mean_prob:.2f}%（低於 50% 決策門檻）")
+            st.success(f"🟢 **低機率／非糖尿病狀態 (< 50%)**：預測機率 {mean_prob:.2f}%（低於 50% 決策門檻）")
 
     with res_mid:
         hosp_df = pd.DataFrame(hosp_compare_rows)
         fig_hosp = px.bar(
             hosp_df,
             x="模型",
-            y="平均風險 (%)",
+            y="狀態預測機率 (%)",
             color="類型",
-            text=hosp_df["平均風險 (%)"].map(lambda v: f"{v:.1f}%"),
-            title="Global vs 各院 Personalized 模型預測對比",
+            text=hosp_df["狀態預測機率 (%)"].map(lambda v: f"{v:.1f}%"),
+            title="Global vs 各模擬節點 Personalized 模型預測對比",
             color_discrete_map={"Global": "#10b981", "Personalized": "#6366f1"},
         )
         fig_hosp.add_hline(y=50, line_dash="dash", line_color="#ef4444")
-        fig_hosp.update_yaxes(range=[0, 105], title="預測風險機率 (%)")
+        fig_hosp.update_yaxes(range=[0, 105], title="糖尿病（含前期）狀態預測機率 (%)")
         fig_hosp.update_layout(height=360, xaxis_title="", showlegend=False)
         st.plotly_chart(fig_hosp, use_container_width=True)
 
     with res_right:
-        contrib_df["方向"] = np.where(contrib_df["風險影響 (百分點)"] >= 0, "推升風險", "降低風險")
+        contrib_df["方向"] = np.where(contrib_df["機率影響 (百分點)"] >= 0, "推升機率", "降低機率")
         fig_contrib = px.bar(
             contrib_df,
-            x="風險影響 (百分點)",
+            x="機率影響 (百分點)",
             y="特徵",
             orientation="h",
             color="方向",
-            text=contrib_df["風險影響 (百分點)"].map(lambda v: f"{v:+.1f} %"),
+            text=contrib_df["機率影響 (百分點)"].map(lambda v: f"{v:+.1f} pp"),
             title=f"{demo_model_mode} 個別特徵影響拆解 (相對於健康中位數)",
-            color_discrete_map={"推升風險": "#ef4444", "降低風險": "#10b981"},
+            color_discrete_map={"推升機率": "#ef4444", "降低機率": "#10b981"},
         )
-        fig_contrib.update_layout(height=360, xaxis_title="對預測機率之邊際影響 (百分點 %)", yaxis_title="", showlegend=False)
+        fig_contrib.update_layout(height=360, xaxis_title="對狀態預測機率之邊際影響 (百分點 pp)", yaxis_title="", showlegend=False)
         st.plotly_chart(fig_contrib, use_container_width=True)
