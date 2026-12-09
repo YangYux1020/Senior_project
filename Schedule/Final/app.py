@@ -967,11 +967,6 @@ elif page == "5. Live Demo 臨床即時推論":
         "LBXHGB": 13.8, "LBXRBCSI": 4.60, "LBXHCT": 40.8, "LBDHDD": 58.0,
         "LBDLDL": 96.0, "URXUMA": 6.5, "LBXSCR": 0.78, "LBXSASSI": 19.0, "LBXSGTSI": 16.0,
     }
-    PRE_BORDER = {
-        "RIDAGEYR": 56, "RIAGENDR": 1.0, "LBXGH": 6.1, "LBXGLU": 116.0,
-        "LBXHGB": 14.5, "LBXRBCSI": 4.85, "LBXHCT": 43.0, "LBDHDD": 44.0,
-        "LBDLDL": 128.0, "URXUMA": 22.0, "LBXSCR": 0.95, "LBXSASSI": 25.0, "LBXSGTSI": 34.0,
-    }
     PRE_HIGH = {
         "RIDAGEYR": 67, "RIAGENDR": 1.0, "LBXGH": 7.8, "LBXGLU": 168.0,
         "LBXHGB": 14.1, "LBXRBCSI": 4.72, "LBXHCT": 41.9, "LBDHDD": 38.0,
@@ -979,20 +974,17 @@ elif page == "5. Live Demo 臨床即時推論":
     }
 
     if "demo_vals" not in st.session_state:
-        st.session_state.demo_vals = dict(PRE_BORDER)
-        st.session_state.demo_meta = "預設範例：糖尿病前期邊緣案例"
+        st.session_state.demo_vals = dict(PRE_HEALTHY)
+        st.session_state.demo_meta = "預設範例：健康標準案例"
 
-    b1, b2, b3, b4 = st.columns(4)
+    b1, b2, b3 = st.columns(3)
     if b1.button("🟢 載入健康標準案例", use_container_width=True):
         st.session_state.demo_vals = dict(PRE_HEALTHY)
         st.session_state.demo_meta = "預設範例：健康標準案例"
-    if b2.button("🟡 載入糖尿病前期案例", use_container_width=True):
-        st.session_state.demo_vals = dict(PRE_BORDER)
-        st.session_state.demo_meta = "預設範例：糖尿病前期邊緣案例"
-    if b3.button("🔴 載入糖尿病典型案例", use_container_width=True):
+    if b2.button("🔴 載入糖尿病典型案例", use_container_width=True):
         st.session_state.demo_vals = dict(PRE_HIGH)
         st.session_state.demo_meta = "預設範例：糖尿病典型案例"
-    if b4.button("🎲 隨機抽樣真實 NHANES 案例", use_container_width=True):
+    if b3.button("🎲 隨機抽樣真實 NHANES 案例", use_container_width=True):
         sample_row = raw_df.sample(1).iloc[0]
         st.session_state.demo_vals = {k: float(sample_row[k]) for k in RAW_FEATURES}
         true_lbl = "糖尿病（含前期）(DIQ010=1.0)" if sample_row["DIQ010"] == 1.0 else "非糖尿病 (DIQ010=0.0)"
