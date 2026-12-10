@@ -14,11 +14,8 @@ import plotly.graph_objects as go
 from sklearn.ensemble import RandomForestClassifier
 from src import preprocessing as pre
 
-"""
-若要啟動則於終端輸入:streamlit run app.py
-
-網址直接打:https://fl-demo.streamlit.app/
-"""
+# 若要啟動則於終端輸入: streamlit run app.py
+# 線上版網址: https://fl-demo.streamlit.app/
 
 
 # ==========================================
