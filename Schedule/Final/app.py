@@ -18,6 +18,9 @@ from src import preprocessing as pre
 若要啟動則於終端輸入:streamlit run app.py
 """
 
+"""
+網址直接打:https://fl-demo.streamlit.app/
+"""
 
 
 # ==========================================
