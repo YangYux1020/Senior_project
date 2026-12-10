@@ -1,4 +1,11 @@
 import os
+import sys
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+if APP_DIR not in sys.path:
+    sys.path.insert(0, APP_DIR)
+os.chdir(APP_DIR)
+
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -19,7 +26,7 @@ from src import preprocessing as pre
 st.set_page_config(
     page_title="聯邦學習慢性病風險預測系統",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 # 簡報級極簡視覺樣式
