@@ -1162,7 +1162,7 @@ elif page == "5. Live Demo 臨床即時推論":
             color_discrete_map={"Global": "#10b981", "Personalized": "#6366f1"},
         )
         fig_hosp.add_hline(y=50, line_dash="dash", line_color="#ef4444")
-        fig_hosp.update_yaxes(range=[0, 105], title="糖尿病（含前期）狀態預測機率 (%)")
+        fig_hosp.update_yaxes(range=[0, 105], title="糖尿病（含前期）狀態的機率 (%)")
         fig_hosp.update_layout(height=360, xaxis_title="", showlegend=False)
         st.plotly_chart(fig_hosp, use_container_width=True)
 
